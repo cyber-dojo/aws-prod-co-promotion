@@ -3,8 +3,13 @@ name: ▶️ Promote all artifacts to production
 on:
   workflow_dispatch:
 
+# KOSLI_API_TOKEN is not set here. Each job that calls Kosli gets a short-lived
+# token for the vars.KOSLI_SERVICE_ACCOUNT service account, by an OIDC exchange
+# (cyber-dojo/kosli-credentials), which needs `id-token: write`. The token
+# lasts five minutes, so the exchange is the step straight before the job's
+# Kosli steps, not at its start. It arrives through GITHUB_ENV, which an env:
+# value here could hide.
 env:
-  KOSLI_API_TOKEN: ${{ secrets.KOSLI_API_TOKEN }}
   KOSLI_AWS_PROD:  ${{ vars.KOSLI_AWS_PROD }}          # aws-prod
   KOSLI_DEBUG:     ${{ vars.KOSLI_DEBUG }}             # true/false
   KOSLI_DRY_RUN:   ${{ vars.KOSLI_DRY_RUN }}           # true/false
@@ -20,6 +25,9 @@ jobs:
   setup:
     needs: []
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
     outputs:
       aws_account_id_prod:      ${{ steps.vars.outputs.aws_account_id_prod }}
       ecr_registry:             ${{ steps.vars.outputs.ecr_registry }}
@@ -50,6 +58,12 @@ jobs:
           cli_version: latest
           flow_description: "Promotes sets of Artifacts from aws-beta to aws-prod"
           template_filename: ".kosli.all.yml"
+          kosli_service_account: ${{ vars.KOSLI_SERVICE_ACCOUNT }}
+
+      - name: Get Kosli credentials
+        uses: cyber-dojo/kosli-credentials@main
+        with:
+          kosli_service_account: ${{ vars.KOSLI_SERVICE_ACCOUNT }}
 
       - name: Tag Kosli Flow
         run:
@@ -63,6 +77,9 @@ jobs:
   find-promotions:
     needs: [setup]
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
     env:
       KOSLI_TRAIL: ${{ needs.setup.outputs.kosli_trail }}
     outputs:
@@ -77,12 +94,26 @@ jobs:
         with:
           version: latest
 
+      - name: Run promotions.py unit tests
+        run: make run_tests
+
+      # `make promotions` reads the aws-beta and aws-prod snapshots from Kosli.
+      - name: Get Kosli credentials
+        uses: cyber-dojo/kosli-credentials@main
+        with:
+          kosli_service_account: ${{ vars.KOSLI_SERVICE_ACCOUNT }}
+
       - name: Generate JSON for each Artifact promotion for use in the following job's strategy:matrix:include
         id: vars
         run: |
           set -o pipefail
           promotions="$(make promotions | jq --raw-output --compact-output .)"
           echo "promotions=${promotions}" >> ${GITHUB_OUTPUT}
+
+      - name: Get Kosli credentials
+        uses: cyber-dojo/kosli-credentials@main
+        with:
+          kosli_service_account: ${{ vars.KOSLI_SERVICE_ACCOUNT }}
 
       - name: Attest promotion summary to Kosli
         run:
@@ -108,9 +139,9 @@ jobs:
       kosli_env:              ${{ vars.KOSLI_AWS_PROD }}
       repo_name:              ${{ matrix.incoming_repo_name }}
       raw_snyk_policy_url:    ${{ matrix.incoming_raw_snyk_policy_url }}
+      kosli_service_account:  ${{ vars.KOSLI_SERVICE_ACCOUNT }}
     secrets:
       snyk_token:      ${{ secrets.SNYK_TOKEN }}
-      kosli_api_token: ${{ secrets.KOSLI_API_TOKEN }}
 
 
   sdlc-control-gate:
@@ -123,6 +154,9 @@ jobs:
     strategy:
       matrix:
         include: ${{ fromJSON(needs.find-promotions.outputs.promotions) }}
+    permissions:
+      id-token: write
+      contents: read
     env:
       KOSLI_TRAIL: ${{ needs.setup.outputs.kosli_trail }}
       PROMOTION: ${{ toJSON(matrix) }}
@@ -131,6 +165,16 @@ jobs:
         uses: kosli-dev/setup-cli-action@v5
         with:
           version: latest
+
+      # [kosli attest decision] requires a git repo
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - name: Get Kosli credentials
+        uses: cyber-dojo/kosli-credentials@main
+        with:
+          kosli_service_account: ${{ vars.KOSLI_SERVICE_ACCOUNT }}
 
       - name: Assert Artifact is compliant for aws-prod
         id: assert-compliance
@@ -144,11 +188,6 @@ jobs:
           else
             echo "compliant=false" >> "${GITHUB_OUTPUT}"
           fi
-
-      # [kosli attest decision] requires a git repo
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 1
 
       - name: Attest aws-prod compliance
         run: |
@@ -221,5 +260,4 @@ jobs:
       kosli_host:                    ${{ vars.KOSLI_HOST }}
       kosli_org:                     ${{ vars.KOSLI_ORG }}
       kosli_template_file:           flow-templates/kosli-apply.yml
-    secrets:
-      kosli_api_token:    "${{ secrets.KOSLI_API_TOKEN}}"
+      kosli_service_account:         ${{ vars.KOSLI_SERVICE_ACCOUNT }}
