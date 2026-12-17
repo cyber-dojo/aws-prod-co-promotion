@@ -1,26 +1,34 @@
 # Release/Promotion workflow
 
 Workflow to use [Kosli](https://kosli.com) find out which Artifacts:
-- Are running in the cyber-dojo https://beta.cyber-dojo.org [aws-beta](https://app.kosli.com/cyber-dojo/environments/aws-beta/snapshots/) staging Environment.
-- Are NOT running in the cyber-dojo https://cyber-dojo.org [aws-prod](https://app.kosli.com/cyber-dojo/environments/aws-prod/snapshots/) production Environment.
+- Are running in the cyber-dojo https://beta.cyber-dojo.org aws-beta staging Environment.
+- Are NOT running in the cyber-dojo https://cyber-dojo.org aws-prod production Environment.
 - Deploys them all, in parallel, after approval, into the latter.
-- Records this release/promotion in a dedicated [Kosli Flow](https://app.kosli.com/cyber-dojo/flows/production-promotion/trails/)
+- Records this release/promotion in a dedicated Kosli Flow.
 - [Read blogpost](https://www.kosli.com/blog/a-release-workflow-in-kosli/)
 
 ```bash
-python3 ./bin/promotions.py --help
+./bin/promotions.sh -h
 ```
 
 ```
-    Reads (from stdin) the result of a 'kosli diff snapshots aws-beta aws-prod --org=cyber-dojo ... --output=json'.
-    Writes (to stdout) a JSON array with one dict for each Artifact to be promoted.
-    This JSON can be used as the source for a Github Action strategy:matrix:include to run a parallel job for each Artifact.
-    If a blue-green deployment is in progress in aws-beta or aws-prod, the script will exit with a non-zero value.
-        
-    Example:
-    
-      $ ./bin/create_snapshot_diff_json.sh | python3 ./bin/promotions.py    
-      ...
+Use: bin/promotions.sh [-h]
+
+Prints, as JSON, one entry per Artifact to promote from aws-beta to aws-prod.
+Gets the snapshot diff from Kosli with bin/create_snapshot_diff_json.sh
+and runs bin/promotions.py on it only if that Kosli call succeeds.
+Needs KOSLI_API_TOKEN, as the cyber-dojo Kosli org is private.
+
+Also writes all-annotations.txt (git-ignored) to the current directory.
+It holds one --annotate "<service>_diff_URL=<url>" flag per promotion,
+each <url> being that promotion's deployment_diff_url. The workflows pass
+these flags to kosli attest generic with $(cat all-annotations.txt).
+
+Options:
+  -h    Show this help
+
+Example:
+  KOSLI_API_TOKEN=<token> bin/promotions.sh
 ```
 
 Example:

@@ -1,0 +1,1 @@
+ERROR: stdin is empty; expected the JSON output of 'kosli diff snapshots'

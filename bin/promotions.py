@@ -15,7 +15,7 @@ def print_help():
 
         Example:
 
-          $ ./bin/create_snapshot_diff_json.sh | python3 ./bin/promotions.py
+          $ KOSLI_API_TOKEN=<token> ./bin/promotions.sh
           [
               {
                   "incoming_snapshot_id": "aws-beta#4754",
@@ -63,7 +63,11 @@ def promotions():
     # code would emit duplicate matrix entries and double-promote. The blue-green
     # guard below would not catch it, because it dedups on flow NAMES (which
     # differ between the build and scanning flows), not on fingerprints.
-    diff = json.loads(sys.stdin.read())
+    stdin = sys.stdin.read()
+    if stdin == "":
+        stderr("stdin is empty; expected the JSON output of 'kosli diff snapshots'")
+        sys.exit(1)
+    diff = json.loads(stdin)
     incoming = diff["snappish1"]
     outgoing = diff["snappish2"]
     common = diff["changed"]["artifacts"] + diff["not-changed"]["artifacts"]
