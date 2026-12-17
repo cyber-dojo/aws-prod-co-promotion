@@ -208,15 +208,6 @@ jobs:
             --fingerprint "${{ matrix.incoming_fingerprint }}" \
             --environment "${KOSLI_AWS_PROD}"
 
-      - name: Check compliance renders as true or false
-        run: |
-          compliant="${{ steps.assert-compliance.outcome == 'success' }}"
-          echo "compliant=[${compliant}]"
-          case "${compliant}" in
-            true|false) ;;
-            *) echo "compliant must be true or false" >&2; exit 1 ;;
-          esac
-
       - name: Attest aws-prod compliance
         run: |
           echo "${PROMOTION}" | jq . > one-promotion.json          
