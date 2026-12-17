@@ -1,0 +1,16 @@
+name: Run promotions.py unit tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  run-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - name: Run promotions.py unit tests
+        run: make run_tests

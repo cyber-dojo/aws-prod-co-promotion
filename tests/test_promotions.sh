@@ -111,6 +111,15 @@ test___FAILURE_blue_green_aws_prod()
   assert_stderr_equals "$(cat "${my_dir}/expected/${filename}.txt")"
 }
 
+test___FAILURE_empty_stdin()
+{
+  local -r filename="empty"
+  create_promotions "${filename}.json"
+  assert_status_not_equals 0
+  assert_stdout_equals ""
+  assert_stderr_equals "$(cat "${my_dir}/expected/${filename}.txt")"
+}
+
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
 create_promotions()

@@ -86,7 +86,7 @@ jobs:
         uses: cyber-dojo/kosli-begin-trail@main
         with:
           cli_version: latest
-          flow_description: "Promotes sets of Artifacts from aws-beta to aws-prod"
+          flow_description: "Promotes one Artifact from aws-beta to aws-prod"
           template_filename: ".kosli.one.yml"
           kosli_service_account: ${{ vars.KOSLI_SERVICE_ACCOUNT }}
 
@@ -140,11 +140,6 @@ jobs:
           promotions="$(make promotions | jq --raw-output --compact-output .)"
           echo "promotions=${promotions}" >> ${GITHUB_OUTPUT}
 
-      - name: Get Kosli credentials
-        uses: cyber-dojo/kosli-credentials@main
-        with:
-          kosli_service_account: ${{ vars.KOSLI_SERVICE_ACCOUNT }}
-
       - name: Attest promotion summary to Kosli
         run:
           kosli attest generic 
@@ -170,7 +165,7 @@ jobs:
       raw_snyk_policy_url:    ${{ matrix.incoming_raw_snyk_policy_url }}
       kosli_service_account:  ${{ vars.KOSLI_SERVICE_ACCOUNT }}
     secrets:
-      snyk_token:      ${{ secrets.SNYK_TOKEN }}
+      snyk_token: ${{ secrets.SNYK_TOKEN }}
 
 
   sdlc-control-gate:
@@ -195,7 +190,6 @@ jobs:
         with:
           version: latest
 
-      # [kosli attest decision] requires a git repo
       - uses: actions/checkout@v6
         with:
           fetch-depth: 1
@@ -207,22 +201,27 @@ jobs:
 
       - name: Assert Artifact is compliant for aws-prod
         id: assert-compliance
+        continue-on-error: true
         run: |
           unset KOSLI_FLOW
-          if kosli assert artifact \
+          kosli assert artifact \
             --fingerprint "${{ matrix.incoming_fingerprint }}" \
-            --environment "${KOSLI_AWS_PROD}";
-          then
-            echo "compliant=true"  >> "${GITHUB_OUTPUT}"
-          else
-            echo "compliant=false" >> "${GITHUB_OUTPUT}"
-          fi
+            --environment "${KOSLI_AWS_PROD}"
+
+      - name: Check compliance renders as true or false
+        run: |
+          compliant="${{ steps.assert-compliance.outcome == 'success' }}"
+          echo "compliant=[${compliant}]"
+          case "${compliant}" in
+            true|false) ;;
+            *) echo "compliant must be true or false" >&2; exit 1 ;;
+          esac
 
       - name: Attest aws-prod compliance
         run: |
           echo "${PROMOTION}" | jq . > one-promotion.json          
           kosli attest decision \
-            --compliant=${{ steps.assert-compliance.outputs.compliant }} \
+            --compliant=${{ steps.assert-compliance.outcome == 'success' }} \
             --control SDLC-CTRL-0013 \
             --annotate deployment_diff_URL="${{ matrix.deployment_diff_url }}" \
             --fingerprint "${{ matrix.incoming_fingerprint }}" \
@@ -230,7 +229,7 @@ jobs:
             --user-data one-promotion.json
 
       - name: Abort promotion if Artifact is not compliant
-        if: ${{ steps.assert-compliance.outputs.compliant != 'true' }}
+        if: ${{ steps.assert-compliance.outcome != 'success' }}
         run: |
           echo "Artifact ${{ matrix.incoming_repo_name }} is not compliant for ${KOSLI_AWS_PROD}; aborting promotion." >&2
           exit 1
